@@ -1,0 +1,71 @@
+  name: "Build & Release"
+
+  on:
+    pull_request:
+      branches:
+        - main
+        - master
+
+    push:
+      branches:
+        - main
+        - master
+        - develop
+
+  permissions:
+    contents: write
+
+  jobs:
+    build:
+      name: Build & Release
+      runs-on: macos-latest
+
+      steps:
+        - name: Checkout Code
+          uses: actions/checkout@v4
+
+        - name: Setup Java
+          uses: actions/setup-java@v4
+          with:
+            distribution: temurin
+            java-version: '17'
+
+        - name: Setup Gradle Cache
+          uses: gradle/actions/setup-gradle@v4
+
+        - name: Setup Flutter
+          uses: subosito/flutter-action@v2
+          with:
+            channel: stable
+            cache: true
+
+        - name: Install Dependencies
+          run: flutter pub get
+
+        - name: Build Android APK with Retry
+          run: |
+            for i in 1 2 3; do
+              flutter build apk --release --split-per-abi && exit 0
+              echo "Build failed. Waiting 30 seconds before retry..."
+              sleep 30
+            done
+            exit 1
+
+        - name: Build iOS
+          run: |
+            flutter build ios --no-codesign
+            cd build/ios/iphoneos
+            mkdir Payload
+            cd Payload
+            ln -s ../Runner.app
+            cd ..
+            zip -r app.ipa Payload
+
+        - name: Push to Releases
+          if: github.event_name == 'push'
+          uses: ncipollo/release-action@v1
+          with:
+            artifacts: "build/app/outputs/flutter-apk/*.apk,build/ios/iphoneos/app.ipa"
+            tag: v1.0.${{ github.run_number }}
+            name: Release v1.0.${{ github.run_number }}
+            token: ${{ secrets.GITHUB_TOKEN }}
